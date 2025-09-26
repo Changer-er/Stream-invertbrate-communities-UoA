@@ -1,0 +1,206 @@
+---
+title: '737'
+author: "Chang Liu"
+date: "2025-05-18"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+This is an R Markdown document. Markdown is a simple formatting syntax for authoring HTML, PDF, and MS Word documents. For more details on using R Markdown see <http://rmarkdown.rstudio.com>.
+
+When you click the **Knit** button a document will be generated that includes both content as well as the output of any embedded R code chunks within the document. You can embed an R code chunk like this:
+
+```{R richness}
+library(readxl)
+library(tidyverse)
+library(ggplot2)
+library(dplyr)
+
+bugs <- read_excel("GB_bugs_86_PAST_upscaled.xlsx", col_names = TRUE)
+names(bugs)[1] <- "Site"
+codes <- read_excel("GB taxa codes_EPT.xlsx", col_names =TRUE)
+
+ept_codes <- codes %>% 
+  filter(!is.na(`EPT taxa`)) %>%
+  pull(Code)
+
+taxa_richness <- rowSums(bugs[,-1] > 0) #判断是否有物种，计算种群数量
+ept_richness <- rowSums(bugs[,names(bugs) %in% ept_codes] > 0)
+
+richness_df <- data.frame(Site = bugs$Site,
+                          TaxaRichness = taxa_richness,
+                          EPTRichness = ept_richness)
+
+richness_df$Site <- factor(richness_df$Site, levels = richness_df$Site)
+
+richness_long <- richness_df %>% pivot_longer(cols = c(TaxaRichness, EPTRichness),
+                                              names_to = "RichnessType", values_to = "Count")
+
+richness_long$RichnessType <- factor(richness_long$RichnessType,
+                                     levels = c("TaxaRichness", "EPTRichness"),
+                                     labels = c("Taxa", "EPT"))
+print(richness_long)
+
+ggplot(richness_long, aes(x = Site, y = Count, fill = RichnessType)) +
+  geom_bar(stat = "identity", position = "stack") +
+  coord_flip() +
+  labs(title = "Taxa vs EPT Richness per Stream Site",
+       x = "Site", y = "Richness Count",
+       fill = "Type",
+       caption = "Total Taxa richness and EPT richness per Stream Site (1996)") +
+  theme_minimal()
+
+```
+
+```{R individuals}
+taxa_amount <- rowSums(bugs[,-1]) #判断是否有物种，计算种群数量
+ept_amount <- rowSums(bugs[,names(bugs) %in% ept_codes])
+amount_df <- data.frame(Site = bugs$Site,
+                          Taxa = taxa_amount,
+                          EPT = ept_amount)
+amount_long <- amount_df %>% pivot_longer(cols = c(Taxa, EPT),
+                                              names_to = "Type", values_to = "amount")
+
+ggplot(amount_long, aes(x = Site, y = amount, fill = Type)) +
+  geom_bar(stat = "identity", position = "stack") +
+  coord_flip() +
+  labs(title = "Taxa vs EPT abundance per Stream Site",
+       x = "Site", y = "Abundance Count",
+       fill = "Type",
+       caption = "Total Taxa abundance and EPT abundance per Stream Site (1996)") +
+  theme_minimal()
+```
+
+
+```{r MD-clustering}
+library(readxl)       
+library(vegan)        
+library(dendextend)   
+
+df <- read_excel("GB_bugs_86_PAST_upscaled.xlsx", col_names = TRUE)
+names(df)[1] <- "Site"
+bugs_df <- df[,-1]
+rownames(bugs_df) <- df$Site
+
+bc   <- vegdist(bugs_df, method = "bray")
+hc   <- hclust(bc, method = "average")
+dend <- as.dendrogram(hc)#转化为 dendrogram 类型
+
+dend_col <- color_branches(dend, k = 4) # 设置分组数量，并且给每个分组分支上色
+
+
+par(mar = c(4, 4, 2, 1) + 0.1, las = 0) # 设置边距，图像标签垂直显示
+dend_col <- dend_col %>% set("labels_cex", 0.8)
+plot(dend_col,
+     main  = "Hierarchical Clustering (Bray–Curtis, UPGMA)",
+     xlab  = "Bray–Curtis Distance",
+     horiz    = TRUE,
+     cex.axis = 0.8,
+     cex.lab  = 1,
+     cex.main = 1.2)
+```
+
+
+```{r nMDS}
+
+
+
+bugs <- read_excel("GB_bugs_86_PAST_upscaled.xlsx", col_names = TRUE)
+
+names(bugs)[1] <- "Site"
+
+comm <- bugs %>% select(-Site)
+
+
+set.seed(42)
+nmds <- metaMDS(comm, distance = "bray", k = 2, trymax = 100)
+
+
+site_scores <- as.data.frame(scores(nmds, display = "sites"))
+site_scores$Site <- bugs$Site
+
+
+landcover <- tibble::tribble(
+  ~Site, ~LandCoverType,
+  "17",  "High Producing Exotic Grassland",
+  "19",  "High Producing Exotic Grassland",
+  "20",  "High Producing Exotic Grassland",
+  "21",  "High Producing Exotic Grassland",
+  "24a", "Manuka and/or Kanuka",
+  "24b", "Manuka and/or Kanuka",
+  "25",  "High Producing Exotic Grassland",
+  "26",  "Manuka and/or Kanuka",
+  "27",  "Manuka and/or Kanuka",
+  "29",  "High Producing Exotic Grassland",
+  "30a", "Manuka and/or Kanuka",
+  "30b", "Manuka and/or Kanuka",
+  "30c", "Manuka and/or Kanuka",
+  "31b", "Broadleaved Indigenous Hardwoods",
+  "31c", "High Producing Exotic Grassland",
+  "32",  "Exotic Forest",
+  "33",  "Manuka and/or Kanuka",
+  "34",  "Manuka and/or Kanuka",
+  "35",  "High Producing Exotic Grassland",
+  "40",  "Indigenous Forest",
+  "41",  "High Producing Exotic Grassland",
+  "42",  "Indigenous Forest",
+  "44",  "Indigenous Forest"
+)
+
+
+plot_data <- left_join(site_scores, landcover, by = "Site")
+
+ggplot(plot_data, aes(x = NMDS1, y = NMDS2, color = LandCoverType)) +
+  geom_point(size = 2) +
+  geom_text(aes(label = Site), vjust = -1, size = 3) +
+  scale_color_manual(
+    values = c(
+      "High Producing Exotic Grassland"   = "blue",
+      "Broadleaved Indigenous Hardwoods"  = "orange",
+      "Manuka and/or Kanuka"              = "red",
+      "Indigenous Forest"                 = "purple",
+      "Exotic Forest"                     = "brown"
+    )
+  ) + theme_minimal() +
+  labs(
+    title = "nMDS ordination of Macroinvertebrate Communities",
+    x     = "nMDS Axis 1",
+    y     = "nMDS Axis 2",
+    color = "Type"
+  )+ ylim(-1,1.2)
+``` 
+
+```{R siteclassify, fig.width=15, fig.height=8}
+combined_data <- left_join(richness_long, amount_long, by = c("Site","RichnessType" = "Type"))
+combined_data <- left_join(combined_data, landcover, by = "Site")
+combined_data$LandCoverType[combined_data$LandCoverType == "Broadleaved Indigenous Hardwoods"] <- "Indigenous Hardwoods"
+
+print(combined_data)
+
+ggplot(combined_data, aes(x = LandCoverType, y = Count, fill = RichnessType)) +
+  geom_boxplot() +
+  facet_wrap(~ RichnessType, scale = "free_y") + 
+  labs(title = "Taxa vs EPT richness per Stream Site",
+       x = "Site", y = "Richness Count",
+       fill = "Type",
+       caption = "Total Taxa richness and EPT richness per Stream Site (1996)") +
+  theme_minimal() + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+ggplot(combined_data, aes(x = LandCoverType, y = amount, fill = RichnessType)) +
+  geom_boxplot() +
+  facet_wrap(~ RichnessType, scale = "free_y") +
+  labs(title = "Taxa vs EPT abundance per Stream Site",
+       x = "Site", y = "Abundance Count",
+       fill = "Type",
+       caption = "Total Taxa abundance and EPT abundance per Stream Site (1996)") +
+  theme_minimal() + 
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  
+```
+
